@@ -6,9 +6,11 @@ PRE-substitution template, so run-varying values (run id, attempt, output
 directory, CDP endpoint) are unrepresentable in a resume identity by
 construction — no un-substitution ever happens.
 
-Contract: ``substitute`` raises on a template variable it was not given a
-value for, and on any ``{{...}}`` token still present after substitution
-(malformed names, tokens smuggled in through substituted values).
+Contract: the runner owns the ``RUNNER_`` and ``RESOURCE:`` namespaces.
+``substitute`` raises on a variable there it was not given a value for, and
+on any token in those namespaces still present after substitution (malformed
+names, tokens smuggled in through substituted values). Other ``{{...}}``
+text is the caller's data, such as embedded source code, and passes through.
 """
 
 from __future__ import annotations
@@ -59,13 +61,13 @@ JSON_VALUE_TOKENS = (
     CDP_BROWSER_LOG_PATH,
 )
 
-_TOKEN_RE = re.compile(r"\{\{([A-Za-z0-9_.:]+)\}\}")
-_LEFTOVER_RE = re.compile(r"\{\{[^{}]*\}\}")
+_TOKEN_RE = re.compile(r"\{\{((?:RUNNER_|RESOURCE:)[A-Za-z0-9_.:]*)\}\}")
+_LEFTOVER_RE = re.compile(r"\{\{\s*(?:RUNNER_|RESOURCE:)[^{}]*\}\}")
 
 
 class TemplateError(ValueError):
-    """A template referenced a variable it was not given a value for, or a
-    {{...}} token survived substitution."""
+    """A template referenced a runner variable it was not given a value for,
+    or a runner-namespace {{...}} token survived substitution."""
 
 
 def substitute(template: str, variables: dict[str, str]) -> str:

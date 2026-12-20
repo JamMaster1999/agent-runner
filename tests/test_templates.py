@@ -73,6 +73,14 @@ class SubstituteTest(unittest.TestCase):
                 "attempt {{RUNNER_ATTEMPT}}", {"RUNNER_ATTEMPT": "{{RUNNER_JOB_KEY}}"}
             )
 
+    def test_double_braces_in_caller_data_pass_through(self) -> None:
+        # An embedded scraper's f-string or template text is the caller's data.
+        template = "source: body = f'{{\"active\":true}}' and {{course}}; attempt {{RUNNER_ATTEMPT}}"
+        self.assertEqual(
+            substitute(template, {"RUNNER_ATTEMPT": "1"}),
+            "source: body = f'{{\"active\":true}}' and {{course}}; attempt 1",
+        )
+
     def test_plain_braces_and_json_blocks_pass_through(self) -> None:
         template = '{\n  "a": {},\n  "attempt": {{RUNNER_ATTEMPT}}\n}'
         self.assertEqual(
