@@ -84,6 +84,7 @@ class ClassifyFailureTest(unittest.TestCase):
         adapter = get_adapter("codex")
         auth = adapter.classify_failure("oauth token has expired")
         self.assertEqual(auth.code, outcomes.AUTH)
+        self.assertEqual(get_adapter("claude").classify_failure("Invalid bearer token").code, outcomes.AUTH)
         self.assertFalse(auth.retryable)
         self.assertTrue(auth.alert)
         limited = adapter.classify_failure("429: too many requests")
@@ -229,6 +230,9 @@ class LimitKindTest(unittest.TestCase):
             (get_adapter("codex"), self.CODEX_RATE, outcomes.LIMIT_RATE),
             (get_adapter("codex"), self.CODEX_USAGE, outcomes.LIMIT_USAGE),
             (get_adapter("codex"), "Selected model is at capacity. Please try a different model.", outcomes.LIMIT_SERVER),
+            (get_adapter("codex"), "Flex capacity unavailable.", outcomes.LIMIT_SERVER),
+            (get_adapter("codex"), "You hit your spend cap set in your workspace. Increase your spend cap to continue.", outcomes.LIMIT_USAGE),
+            (get_adapter("claude"), "You've hit your monthly spend limit", outcomes.LIMIT_USAGE),
             (get_adapter("claude"), self.CLAUDE_USAGE, outcomes.LIMIT_USAGE),
             (get_adapter("claude"), self.CLAUDE_ORG_403, outcomes.LIMIT_USAGE),
             (get_adapter("claude"), self.CLAUDE_SERVER, outcomes.LIMIT_SERVER),

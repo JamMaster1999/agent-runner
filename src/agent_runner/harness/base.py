@@ -32,13 +32,13 @@ from agent_runner.util import read_tail
 # classify rate_limited before the auth/billing sweep sees it, and Claude's
 # "Server is temporarily limiting requests (not your usage limit) · Rate
 # limited" names all three limits and is the server's doing. The words are
-# the pinned CLIs' own (Claude Code 2.1.220; Codex 0.146.0, codex-rs
+# the pinned CLIs' own (Claude Code 2.1.346; Codex 0.177.4, codex-rs
 # protocol/src/error.rs); typed stream events (``stream_fatal``) beat this
 # table wherever a CLI emits one. An adapter whose CLI genuinely diverges
 # overrides its ``terminal_markers`` class variable.
 COMMON_TERMINAL_MARKERS: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
-    (outcomes.RATE_LIMITED, outcomes.LIMIT_SERVER, ("temporarily limiting requests", "overloaded", "high demand", "at capacity")),
-    (outcomes.RATE_LIMITED, outcomes.LIMIT_USAGE, ("usage limit", "session limit", "weekly limit", "hit your limit", "disabled claude subscription access")),
+    (outcomes.RATE_LIMITED, outcomes.LIMIT_SERVER, ("temporarily limiting requests", "overloaded", "high demand", "at capacity", "capacity unavailable", "capacity is unavailable")),
+    (outcomes.RATE_LIMITED, outcomes.LIMIT_USAGE, ("usage limit", "session limit", "weekly limit", "hit your limit", "disabled claude subscription access", "spend cap", "spend limit", "out of usage credits")),
     (outcomes.RATE_LIMITED, outcomes.LIMIT_RATE, ("too many requests", "rate limit", "rate_limit")),
     (
         outcomes.AUTH,
@@ -48,6 +48,9 @@ COMMON_TERMINAL_MARKERS: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
             "authentication_failed",
             "401 unauthorized",
             "missing bearer",
+            "invalid bearer token",
+            "oauth access token is invalid",
+            "credential is invalid",
             "oauth token has expired",
             "token expired",
             "please run /login",
