@@ -287,6 +287,14 @@ class LimitKindTest(unittest.TestCase):
         self.assertIsNone(claude.stream_window_reset({"type": "assistant"}))
         self.assertIsNone(get_adapter("codex").stream_window_reset(allowed), "codex never says")
 
+    def test_claude_windows_in_another_shape_say_nothing(self) -> None:
+        # The field is undocumented: a rename must cost the numbers, never the attempt.
+        claude = get_adapter("claude")
+        for windows in (None, {}, {"seven_day": None}, {"seven_day": {"percent": 60, "resetsAt": 1798628400}}, ["seven_day"]):
+            event = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": windows}}
+            self.assertIsNone(claude.stream_windows(event), windows)
+            self.assertIsNone(claude.stream_window_reset(event), windows)
+
     def test_a_non_limit_failure_has_no_kind(self) -> None:
         self.assertIsNone(get_adapter("codex").classify_failure("oauth token has expired").kind)
         self.assertIsNone(get_adapter("codex").classify_failure("something broke").kind)

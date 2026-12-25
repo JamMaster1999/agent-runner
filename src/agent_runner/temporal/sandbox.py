@@ -126,7 +126,7 @@ async def run_sandboxed_attempt(
     pidfile = str(pid_file(sandbox.workspace, spec.key))
     silence = (info.heartbeat_timeout or timedelta(seconds=SILENCE_SECONDS)).total_seconds()
     deadline = activity_deadline(info)
-    on_event, on_session, on_usage = heartbeat_callbacks(state)
+    on_event, on_session, on_usage, on_windows = heartbeat_callbacks(state)
     request = AttemptRequest(
         spec=spec,
         task=task,
@@ -193,6 +193,8 @@ async def run_sandboxed_attempt(
                     on_session(str(event.get("ref") or ""))
                 elif kind == "usage":
                     on_usage(Usage.from_dict(event.get("usage") or {}), Usage.from_dict(event.get("session_usage") or {}))
+                elif kind == "windows":
+                    on_windows(event.get("windows") or {})
                 elif kind == "event":
                     on_event(StreamEvent(**known(StreamEvent, event)))
                 elif kind == "report":
@@ -241,6 +243,8 @@ async def run_sandboxed_attempt(
             started_at = now_iso()
             minutes = timeout_minutes if reruns == 0 else budget(datetime.now(timezone.utc))
             async with (pool.lease() if pool else nullcontext()) as slot:
+                with state.lock:
+                    state.account, state.windows, state.windows_at = slot, {}, None
                 report = await run_once({**(env or {}), **pool.env(slot)} if pool else env, minutes, started_at)
                 # The pool hears the verdict while this attempt still counts against its account.
                 at = datetime.now(timezone.utc)

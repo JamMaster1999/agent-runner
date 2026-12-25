@@ -303,6 +303,14 @@ class HarnessAdapter(ABC):
         instead of a blind backoff. Default: the CLI never says."""
         return None
 
+    def stream_windows(self, payload: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
+        """How much of each usage window the account has spent, if this LIVE
+        stream event says: ``{"seven_day": {"used": 0.6, "resets_at": ISO}}``,
+        ``used`` from 0 to 1. It rides the heartbeat beside the pool's
+        account, so a dashboard can show what every account has left without
+        holding its login. Default: the CLI never says."""
+        return None
+
     def terminal_failure(self, stdout_path: Path) -> str | None:
         """CLI-owned evidence, read after a ZERO exit, that the final turn
         failed anyway (a CLI that exits 0 on failed turns). None: the exit

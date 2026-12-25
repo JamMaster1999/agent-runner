@@ -32,6 +32,8 @@ What crosses the boundary from the project side:
 - ``on_usage`` — called with the attempt's own running ``Usage`` and the
   session's total each time the stream reports spend, so a caller can show
   them before the attempt ends.
+- ``on_windows`` — called with how much of each usage window the account
+  has spent, each time the stream says.
 - ``resources`` — registered providers for the spec's declared
   ``resource_specs`` (see ``agent_runner.resources``); their values arrive
   in the task as ``{{RESOURCE:*}}`` template substitutions.
@@ -501,6 +503,7 @@ def run_attempt(
     on_event: Callable[[StreamEvent], None] | None = None,
     on_session: Callable[[str], None] | None = None,
     on_usage: Callable[[Usage, Usage], None] | None = None,
+    on_windows: Callable[[dict[str, dict[str, Any]]], None] | None = None,
     session_ref: str | None = None,
     session_usage: Usage | None = None,
     run_id: str = "",
@@ -643,6 +646,12 @@ def run_attempt(
                     window_reset = adapter.stream_window_reset(payload)
                     if window_reset is not None:
                         report.window_resets_at = window_reset
+                    windows = adapter.stream_windows(payload)
+                    if windows is not None and on_windows is not None:
+                        try:
+                            on_windows(windows)
+                        except Exception:
+                            pass
                     # The session ref rides the lines already being tailed —
                     # no log rescan, ever.
                     if report.session_ref is None or report.session_ref == session_ref:
