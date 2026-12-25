@@ -78,7 +78,9 @@ class ClaudeCodeAdapter(HarnessAdapter):
         final_message_artifact=False,
     )
     terminal_markers: ClassVar[tuple[tuple[str, str | None, tuple[str, ...]], ...]] = (
-        COMMON_TERMINAL_MARKERS
+        # The words of a concurrency rejection (2026-12-25). A spent window names itself: "session limit", "weekly limit".
+        (outcomes.RATE_LIMITED, outcomes.LIMIT_RATE, ("hit your usage limit",)),
+        *COMMON_TERMINAL_MARKERS,
     )
     # The subscription cap's synthetic turn names its reset the way the CLI
     # renders times: "resets 11:20pm (UTC)" within a day, "resets Sep 5,
@@ -292,7 +294,7 @@ class ClaudeCodeAdapter(HarnessAdapter):
         own fields decide the outcome, immune to CLI error-text rewording.
 
         A ``rate_limit_event`` with status ``rejected`` is the subscription
-        cap (live tier, 2026-08-21: the CLI then prints a synthetic "You've
+        cap, unless its type is ``concurrents`` (live tier, 2026-08-21: the CLI then prints a synthetic "You've
         hit your session limit" turn, exits 0, and the result carries
         ``is_error``); it classifies ``rate_limited`` of kind ``usage`` with
         the reset time typed on the error, so the retry can wait exactly
@@ -307,6 +309,9 @@ class ClaudeCodeAdapter(HarnessAdapter):
             info = payload.get("rate_limit_info") or {}
             if info.get("status") != "rejected":
                 return None
+            if info.get("rateLimitType") == "concurrents":   # too many at once: no window is spent
+                message = "claude rate_limit_event: concurrents rejected"
+                return RunnerError(message, code=outcomes.RATE_LIMITED, details=message, kind=outcomes.LIMIT_RATE)
             message = f"claude rate_limit_event: {info.get('rateLimitType') or 'limit'} rejected"
             try:
                 resets_at = datetime.fromtimestamp(int(info["resetsAt"]), tz=timezone.utc)

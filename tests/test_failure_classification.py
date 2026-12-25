@@ -43,11 +43,11 @@ class TerminalMarkerTableTest(unittest.TestCase):
         for adapter in ADAPTERS:
             with self.subTest(adapter=adapter.name):
                 self.assertEqual(
-                    [category for category, _, _ in adapter.terminal_markers],
+                    [category for category, _, _ in adapter.terminal_markers[-5:]],
                     [outcomes.RATE_LIMITED] * 3 + [outcomes.AUTH, outcomes.SPAWN_FAILURE],
                 )
                 self.assertEqual(
-                    [kind for _, kind, _ in adapter.terminal_markers],
+                    [kind for _, kind, _ in adapter.terminal_markers[-5:]],
                     [outcomes.LIMIT_SERVER, outcomes.LIMIT_USAGE, outcomes.LIMIT_RATE, None, None],
                 )
 
@@ -64,9 +64,9 @@ class TerminalMarkerTableTest(unittest.TestCase):
                 for marker in markers:
                     self.assertEqual(marker, marker.lower())
 
-    def test_tables_are_identical_across_adapters(self) -> None:
+    def test_claude_adds_only_its_concurrency_words(self) -> None:
         codex, claude = ADAPTERS
-        self.assertEqual(codex.terminal_markers, claude.terminal_markers)
+        self.assertEqual(claude.terminal_markers[1:], codex.terminal_markers)
 
 
 class ClassifyFailureTest(unittest.TestCase):
@@ -234,6 +234,7 @@ class LimitKindTest(unittest.TestCase):
             (get_adapter("codex"), "You hit your spend cap set in your workspace. Increase your spend cap to continue.", outcomes.LIMIT_USAGE),
             (get_adapter("claude"), "You've hit your monthly spend limit", outcomes.LIMIT_USAGE),
             (get_adapter("claude"), self.CLAUDE_USAGE, outcomes.LIMIT_USAGE),
+            (get_adapter("claude"), "claude result success: You've hit your usage limit", outcomes.LIMIT_RATE),
             (get_adapter("claude"), self.CLAUDE_ORG_403, outcomes.LIMIT_USAGE),
             (get_adapter("claude"), self.CLAUDE_SERVER, outcomes.LIMIT_SERVER),
             (get_adapter("claude"), "Repeated 529 Overloaded errors", outcomes.LIMIT_SERVER),
@@ -256,6 +257,11 @@ class LimitKindTest(unittest.TestCase):
         })
         self.assertEqual((rejected.code, rejected.kind), (outcomes.RATE_LIMITED, outcomes.LIMIT_USAGE))
         self.assertEqual(rejected.resets_at, datetime.fromtimestamp(1788390000, tz=timezone.utc))
+        crowded = claude.stream_fatal({
+            "type": "rate_limit_event",
+            "rate_limit_info": {"status": "rejected", "rateLimitType": "concurrents", "isUsingOverage": False},
+        })
+        self.assertEqual((crowded.code, crowded.kind, crowded.resets_at), (outcomes.RATE_LIMITED, outcomes.LIMIT_RATE, None))
         retrying = {"type": "system", "subtype": "api_retry", "error_status": 429, "error": "rate_limit_error", "max_retries": 10}
         self.assertIsNone(claude.stream_fatal({**retrying, "attempt": 2}), "a lone 429 is the CLI's to retry")
         too_many = claude.stream_fatal({**retrying, "attempt": 3})
