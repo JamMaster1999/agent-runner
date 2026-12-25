@@ -100,6 +100,9 @@ class HeartbeatState:
     session_usage: dict[str, Any] = field(default_factory=lambda: Usage().as_dict())
     attempts: list[dict[str, Any]] = field(default_factory=list)
     sandbox: str | None = None      # the sandbox the attempt runs in (the sandboxed wrapper)
+    account: int | None = None      # the pool's account it runs on
+    windows: dict[str, dict[str, Any]] = field(default_factory=dict)  # what that account has spent of each usage window
+    windows_at: str | None = None   # when the CLI said so
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def payload(self) -> dict[str, Any]:
@@ -114,6 +117,9 @@ class HeartbeatState:
                 "session_usage": dict(self.session_usage),
                 "attempts": list(self.attempts),
                 "sandbox": self.sandbox,
+                "account": self.account,
+                "windows": dict(self.windows),
+                "windows_at": self.windows_at,
             }
 
     def record(self, entry: dict[str, Any]) -> list[dict[str, Any]]:
@@ -298,7 +304,7 @@ async def run_agent_attempt(
         # A stamp from another term is discarded loudly and the run is fresh
         # for whatever was lost — time, never correctness.
         workdirs.verify_or_discard(checkpoint.directory, checkpoint.term)
-    on_event, on_session, on_usage = heartbeat_callbacks(state)
+    on_event, on_session, on_usage, on_windows = heartbeat_callbacks(state)
     stop = threading.Event()
     started_at = now_iso()
     async with heartbeating(state, config.heartbeat_seconds):
@@ -313,6 +319,7 @@ async def run_agent_attempt(
                 on_event=on_event,
                 on_session=on_session,
                 on_usage=on_usage,
+                on_windows=on_windows,
                 session_ref=session_ref,
                 session_usage=Usage.from_dict(state.session_usage),
                 run_id=info.workflow_run_id or "",
@@ -357,8 +364,13 @@ async def heartbeating(state: HeartbeatState, seconds: float) -> AsyncIterator[N
 
 def heartbeat_callbacks(
     state: HeartbeatState,
-) -> tuple[Callable[[StreamEvent], None], Callable[[str], None], Callable[[Usage, Usage], None]]:
-    """The three attempt callbacks that keep ``state`` current — one set,
+) -> tuple[
+    Callable[[StreamEvent], None],
+    Callable[[str], None],
+    Callable[[Usage, Usage], None],
+    Callable[[dict[str, dict[str, Any]]], None],
+]:
+    """The four attempt callbacks that keep ``state`` current — one set,
     driven by ``run_attempt`` in-process or by a sandbox's event stream,
     so both wrappers heartbeat the same payload."""
 
@@ -387,7 +399,11 @@ def heartbeat_callbacks(
             state.usage = usage.as_dict()
             state.session_usage = session_usage.as_dict()
 
-    return on_event, on_session, on_usage
+    def on_windows(windows: dict[str, dict[str, Any]]) -> None:
+        with state.lock:
+            state.windows, state.windows_at = windows, now_iso()
+
+    return on_event, on_session, on_usage, on_windows
 
 
 def conclude(

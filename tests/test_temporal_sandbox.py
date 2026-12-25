@@ -42,6 +42,7 @@ if HAVE_TEMPORALIO:
     from temporalio.testing import ActivityEnvironment
 
     from agent_runner import outcomes, state
+    from agent_runner.harness.base import AgentDef
     from agent_runner.executor import SANDBOX_GONE, LocalExecutor, Sandbox, SandboxSpec
     from agent_runner.workspace import READY_MARKER, attempt_workdir, marker, pid_file
     from agent_runner.runtime import RunSpec
@@ -89,6 +90,7 @@ class SandboxedAttemptTest(unittest.IsolatedAsyncioTestCase):
                 "AGENT_RUNNER_PROJECT_ROOT": str(self.tmp),
                 "PYTHONPATH": str(REPO / "src"),
                 "RUNNER_CODEX_CLI": str(FAKE_CLI),
+                "RUNNER_CLAUDE_CLI": str(FAKE_CLI),
                 "FAKE_CLI_SCENARIO": str(self.scenario_path),
                 "FAKE_CLI_CALLS": str(self.tmp / "calls"),
             },
@@ -120,12 +122,12 @@ class SandboxedAttemptTest(unittest.IsolatedAsyncioTestCase):
             "write": [{"path": str(self.out_path()), "text": '{"ok": true}'}],
         }])
 
-    async def attempt(self, activity_env: ActivityEnvironment | None = None, **kwargs):
+    async def attempt(self, activity_env: ActivityEnvironment | None = None, spec: RunSpec | None = None, **kwargs):
         activity_env = activity_env or ActivityEnvironment()
         beats: list[dict] = []
         activity_env.on_heartbeat = beats.append
         report = await activity_env.run(
-            run_sandboxed_attempt, self.sandbox, ENTRY, codex_spec(), "task",
+            run_sandboxed_attempt, self.sandbox, ENTRY, spec or codex_spec(), "task",
             validator={"child": "research"}, **kwargs,
         )
         return report, beats
@@ -150,6 +152,29 @@ class SandboxedAttemptTest(unittest.IsolatedAsyncioTestCase):
         auth = next(Path(self.sandbox.workspace).rglob("codex-home/auth.json"))
         self.assertEqual(auth.read_text(), '{"token": "slot-0"}')
         self.assertEqual((pool.accounts[0].active, pool.accounts[0].cap), (0, 3), "released, and the cap grew by one")
+
+    async def test_every_heartbeat_names_the_account_and_what_it_has_spent_of_its_windows(self) -> None:
+        self.scenario([{
+            "emit": [
+                {"type": "system", "subtype": "init", "session_id": "sess-1", "model": "m"},
+                {"type": "rate_limit_event", "rate_limit_info": {
+                    "status": "allowed", "rateLimitType": "seven_day", "resetsAt": 1798628400,
+                    "unifiedWindows": {"seven_day": {"utilization": 0.6, "resetsAt": 1798628400, "status": "allowed"}},
+                }},
+                {"type": "result", "subtype": "success", "is_error": False, "result": "done"},
+            ],
+            "write": [{"path": str(self.out_path()), "text": '{"ok": true}'}],
+        }])
+        pool = Pool("CLAUDE_CODE_OAUTH_TOKEN", ("slot-0", "slot-1"), share=4)
+        pool.accounts[0].active = 1  # so the attempt lands on the other
+        _, beats = await self.attempt(
+            spec=codex_spec(harness="claude", agent_config={}), pool=pool,
+            agent=AgentDef(name="fixture-agent", description="fixture", config={}, body="Fixture body.\n"),
+        )
+        self.assertEqual(beats[-1]["account"], 1)
+        self.assertEqual(beats[-1]["windows"], {"seven_day": {"used": 0.6, "resets_at": "2026-12-30T11:00:00+00:00"}})
+        heard = datetime.fromisoformat(beats[-1]["windows_at"])
+        self.assertAlmostEqual(heard, datetime.now(timezone.utc), delta=timedelta(seconds=30))
 
     async def test_a_usage_limit_holds_the_account_and_the_retry_runs_on_the_next(self) -> None:
         pool = self.pool()

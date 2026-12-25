@@ -352,10 +352,29 @@ class ClaudeCodeAdapter(HarnessAdapter):
         if payload.get("type") != "rate_limit_event":
             return None
         info = payload.get("rate_limit_info") or {}
-        window = (info.get("unifiedWindows") or {}).get("five_hour") or {}
         try:
+            window = (info.get("unifiedWindows") or {}).get("five_hour") or {}
             return datetime.fromtimestamp(int(window.get("resetsAt") or info["resetsAt"]), tz=timezone.utc)
-        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError):
+            return None
+
+    def stream_windows(self, payload: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
+        """A ``rate_limit_event`` carries ``unifiedWindows``, one entry per
+        window the account has open (2026-12-25: a weekly-only account names
+        no ``five_hour``). The CLI sends one when a rounded number changes. The field is undocumented, so any
+        other shape says nothing."""
+        if payload.get("type") != "rate_limit_event":
+            return None
+        windows = (payload.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+        try:
+            return {
+                name: {
+                    "used": float(window["utilization"]),
+                    "resets_at": datetime.fromtimestamp(int(window["resetsAt"]), tz=timezone.utc).isoformat(),
+                }
+                for name, window in windows.items()
+            } or None
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError):
             return None
 
     def stream_error_line(self, payload: dict[str, Any]) -> str | None:

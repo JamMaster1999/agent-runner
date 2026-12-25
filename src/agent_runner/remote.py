@@ -199,6 +199,7 @@ def serve(
             on_event=on_event,
             on_session=lambda ref: emit("session", ref=ref),
             on_usage=on_usage,
+            on_windows=lambda windows: emit("windows", windows=windows),
             session_ref=request.session_ref,
             session_usage=Usage.from_dict(request.session_usage) if request.session_usage else None,
             run_id=request.run_id,
